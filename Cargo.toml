@@ -1,7 +1,7 @@
 [package]
 name = "todui"
 version = "0.1.5"
-edition = "2021"
+edition = "2024"
 authors = ["Daniel M. <dmh672@gmail.com>"]
 description = "A CLI and TUI for your todos"
 repository = "https://github.com/danimelchor/todui"

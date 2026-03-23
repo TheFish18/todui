@@ -97,7 +97,7 @@ fn run_app<B: Backend + Write>(terminal: &mut Terminal<B>, app: App) -> Result<(
         })?;
         let keybindings = &app.borrow().settings.keybindings.clone();
 
-        if let Event::Key(key) = event::read()? {
+        if let Event::Key(key) = event::read()? && key.is_press() {
             let code = key.code;
             match current_page {
                 UIPage::AllTasks => match code {

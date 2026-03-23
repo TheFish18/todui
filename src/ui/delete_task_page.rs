@@ -68,7 +68,7 @@ impl DeleteTaskPage {
         }
     }
 
-    fn get_keybind_hint(&self) -> Line {
+    fn get_keybind_hint(&self) -> Line<'_> {
         let color = self.get_secondary_color();
         let kb = &self.app.borrow().settings.keybindings;
         let i = key!(kb.enter_insert_mode, color);
