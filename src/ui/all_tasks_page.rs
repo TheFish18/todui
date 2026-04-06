@@ -10,7 +10,7 @@ use std::cell::RefCell;
 use std::rc::Rc;
 use tui::layout::{Direction, Rect};
 use tui::text::{Line, Span};
-use tui::widgets::{Block, BorderType, Borders, Cell, Row, Table, Tabs};
+use tui::widgets::{Block, BorderType, Borders, Cell, Row, Table, TableState, Tabs};
 use tui::{
     layout::{Constraint, Layout},
     style::{Color, Modifier, Style},
@@ -26,6 +26,16 @@ pub struct AllTasksPage {
 }
 
 impl AllTasksPage {
+    fn sort_tasks(&self, mut tasks: Vec<Task>) -> Vec<Task> {
+        if self.show_hidden {
+            tasks.sort_by(|a, b| b.date.cmp(&a.date));
+        } else {
+            tasks.sort_by(|a, b| a.date.cmp(&b.date));
+        }
+
+        tasks
+    }
+
     pub fn new(app: Rc<RefCell<App>>) -> AllTasksPage {
         let show_hidden = app.borrow().settings.show_complete;
         let current_group = app.borrow().settings.current_group.clone();
@@ -70,11 +80,7 @@ impl AllTasksPage {
             tasks
         };
 
-        tasks
-            .into_iter()
-            .cloned()
-            .sorted_by(|a, b| a.date.cmp(&b.date))
-            .collect()
+        self.sort_tasks(tasks.into_iter().cloned().collect())
     }
 
     pub fn ensure_group_exists(&mut self) {
@@ -203,14 +209,12 @@ impl AllTasksPage {
     }
 
     pub fn groups(&self) -> Vec<Vec<Task>> {
-        self.visible_tasks()
+        self.sort_tasks(self.visible_tasks())
             .into_iter()
             .group_by(|t| t.date.date_naive())
             .into_iter()
             .map(|(_, group)| {
-                group
-                    .sorted_by(|a, b| a.date.cmp(&b.date))
-                    .collect::<Vec<Task>>()
+                self.sort_tasks(group.collect::<Vec<Task>>())
             })
             .collect()
     }
@@ -349,6 +353,7 @@ impl Page for AllTasksPage {
             .split(chunks[1]);
 
         let mut rows = vec![];
+        let mut selected_row = None;
         for group in self.groups() {
             // Group title
             let group_date = &group[0].date.date_naive().and_hms_opt(23, 59, 59).unwrap();
@@ -394,6 +399,9 @@ impl Page for AllTasksPage {
                     new_row = new_row.bottom_margin(1);
                 }
 
+                if self.current_id == item.id {
+                    selected_row = Some(rows.len());
+                }
                 rows.push(new_row);
             }
 
@@ -417,6 +425,8 @@ impl Page for AllTasksPage {
                 .border_style(border_style)
                 .border_type(border_type),
         );
-        f.render_widget(list, chunks[0]);
+        let mut state = TableState::default();
+        state.select(selected_row);
+        f.render_stateful_widget(list, chunks[0], &mut state);
     }
 }
