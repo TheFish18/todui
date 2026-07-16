@@ -497,3 +497,7 @@ pub fn get_configuration() -> Settings {
 pub fn get_db_file() -> PathBuf {
     SettingsBuilder::get_default_db_file().expect("Could not find default db file")
 }
+
+pub fn get_cwd_db_file() -> Option<PathBuf> {
+    std::env::current_dir().ok().map(|dir| dir.join("TODO.json"))
+}

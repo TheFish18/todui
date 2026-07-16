@@ -1,7 +1,7 @@
 use anyhow::{anyhow, Result};
 use chrono::{DateTime, Local, NaiveDate, TimeZone, Timelike};
 
-use crate::app::{App, Id};
+use crate::app::Id;
 use crate::configuration::Settings;
 use crate::task::Task;
 use std::collections::HashMap;
@@ -15,9 +15,9 @@ pub fn load_tasks(file: PathBuf) -> HashMap<Id, Task> {
     tasks_map
 }
 
-pub fn save_tasks(file: PathBuf, app: &App) {
+pub fn save_tasks<T: serde::Serialize>(file: PathBuf, tasks: &T) {
     let file = fs::File::create(file).expect("Unable to create file");
-    serde_json::to_writer(file, &app.tasks).expect("Unable to write file");
+    serde_json::to_writer(file, tasks).expect("Unable to write file");
 }
 
 pub fn save_settings(file: &PathBuf, settings: &Settings) {
