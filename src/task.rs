@@ -31,6 +31,33 @@ pub struct Task {
     pub description: Option<String>,
     pub url: Option<String>,
     pub complete: bool,
+    /// Priority from 1 (highest) to 3 (lowest). `None` means no priority.
+    #[serde(default)]
+    pub priority: Option<u8>,
+}
+
+pub const MIN_PRIORITY: u8 = 1;
+pub const MAX_PRIORITY: u8 = 3;
+
+pub fn is_valid_priority(priority: u8) -> bool {
+    (MIN_PRIORITY..=MAX_PRIORITY).contains(&priority)
+}
+
+/// Parses a priority string. Empty input means no priority.
+pub fn parse_priority(s: &str) -> Result<Option<u8>> {
+    let s = s.trim();
+    if s.is_empty() {
+        return Ok(None);
+    }
+    let s = s.trim_start_matches(['p', 'P']);
+    match s.parse::<u8>() {
+        Ok(p) if is_valid_priority(p) => Ok(Some(p)),
+        _ => Err(anyhow::anyhow!(
+            "Priority must be a number from {} to {}",
+            MIN_PRIORITY,
+            MAX_PRIORITY
+        )),
+    }
 }
 
 impl Task {
@@ -60,6 +87,20 @@ impl Task {
 
     pub fn set_url(&mut self, url: String) {
         self.url = Some(url);
+    }
+
+    pub fn set_priority(&mut self, priority: Option<u8>) {
+        self.priority = priority.filter(|p| is_valid_priority(*p));
+    }
+
+    /// Clamps a stored priority into the valid range (e.g. legacy P4/P5 become P3).
+    pub fn normalize_priority(&mut self) {
+        self.priority = self.priority.map(|p| p.clamp(MIN_PRIORITY, MAX_PRIORITY));
+    }
+
+    /// Sort key where higher-priority tasks come first and tasks without priority last.
+    pub fn priority_sort_key(&self) -> u8 {
+        self.priority.unwrap_or(u8::MAX)
     }
 
     pub fn set_complete(&mut self) -> Option<Task> {
@@ -119,6 +160,7 @@ impl Default for Task {
             description: None,
             url: None,
             complete: false,
+            priority: None,
         }
     }
 }

@@ -33,6 +33,9 @@ pub struct Args {
     /// Filter by group
     #[arg(long)]
     group: Option<String>,
+    /// Filter by priority (1 = highest ... 3 = lowest)
+    #[arg(short, long, value_parser = clap::value_parser!(u8).range(1..=3))]
+    priority: Option<u8>,
 }
 
 #[derive(Copy, Clone, PartialEq, Eq, PartialOrd, Ord, ValueEnum)]
@@ -112,6 +115,16 @@ pub fn filter_by_group(tasks: HashMap<Id, Task>, group: Option<String>) -> HashM
     }
 }
 
+pub fn filter_by_priority(tasks: HashMap<Id, Task>, priority: Option<u8>) -> HashMap<Id, Task> {
+    match priority {
+        Some(p) => tasks
+            .into_iter()
+            .filter(|(_, t)| t.priority == Some(p))
+            .collect(),
+        None => tasks,
+    }
+}
+
 pub fn run(app: App, args: Args) -> Result<()> {
     let Args {
         format,
@@ -121,6 +134,7 @@ pub fn run(app: App, args: Args) -> Result<()> {
         date_filter,
         date,
         group,
+        priority,
     } = args;
 
     let tasks: HashMap<Id, Task> = if !show_complete {
@@ -132,11 +146,17 @@ pub fn run(app: App, args: Args) -> Result<()> {
     let tasks = filter_by_relative_date(tasks, date_filter);
     let tasks = filter_by_exact_date(tasks, date, &app.settings)?;
     let tasks = filter_by_group(tasks, group);
+    let tasks = filter_by_priority(tasks, priority);
 
     let mut tasks_vec = tasks.values().collect::<Vec<_>>();
 
     tasks_vec.sort_by(|a, b| {
-        a.date.cmp(&b.date).then_with(|| a.name.cmp(&b.name))
+        a.date
+            .date_naive()
+            .cmp(&b.date.date_naive())
+            .then_with(|| a.priority_sort_key().cmp(&b.priority_sort_key()))
+            .then_with(|| a.date.cmp(&b.date))
+            .then_with(|| a.name.cmp(&b.name))
     });
 
     cli_utils::print_tasks(

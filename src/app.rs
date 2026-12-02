@@ -36,6 +36,10 @@ impl App {
             }
         }
 
+        for task in tasks.values_mut() {
+            task.normalize_priority();
+        }
+
         App {
             tasks,
             settings,
@@ -111,6 +115,12 @@ impl App {
 
         self.save_state();
         Some(new_task_id)
+    }
+
+    pub fn set_priority(&mut self, id: usize, priority: Option<u8>) -> Option<Id> {
+        self.tasks.get_mut(&id)?.set_priority(priority);
+        self.save_state();
+        Some(id)
     }
 
     pub fn toggle_complete_task(&mut self, id: usize) -> Option<Id> {

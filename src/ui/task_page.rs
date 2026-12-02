@@ -28,7 +28,7 @@ impl TaskPage {
             input_mode: InputMode::Normal,
             current_idx: 0,
             error: None,
-            num_fields: 6,
+            num_fields: 7,
             editing_task: None,
             app,
         }
@@ -43,7 +43,7 @@ impl TaskPage {
             input_mode: InputMode::Normal,
             current_idx: 0,
             error: None,
-            num_fields: 6,
+            num_fields: 7,
             editing_task: Some(task_id),
             app,
         }
@@ -61,28 +61,45 @@ impl TaskPage {
         }
     }
 
+    /// Field order: name, date, priority, repeats, group, description, url
+    fn field_mut(&mut self, idx: usize) -> Option<&mut String> {
+        let f = &mut self.task_form;
+        match idx {
+            0 => Some(&mut f.name),
+            1 => Some(&mut f.date),
+            2 => Some(&mut f.priority),
+            3 => Some(&mut f.repeats),
+            4 => Some(&mut f.group),
+            5 => Some(&mut f.description),
+            6 => Some(&mut f.url),
+            _ => None,
+        }
+    }
+
+    fn field(&self, idx: usize) -> &str {
+        let f = &self.task_form;
+        match idx {
+            0 => &f.name,
+            1 => &f.date,
+            2 => &f.priority,
+            3 => &f.repeats,
+            4 => &f.group,
+            5 => &f.description,
+            6 => &f.url,
+            _ => "",
+        }
+    }
+
     pub fn add_char(&mut self, c: char) {
-        match self.current_idx {
-            0 => self.task_form.name.push(c),
-            1 => self.task_form.date.push(c),
-            2 => self.task_form.repeats.push(c),
-            3 => self.task_form.group.push(c),
-            4 => self.task_form.description.push(c),
-            5 => self.task_form.url.push(c),
-            _ => {}
-        };
+        if let Some(field) = self.field_mut(self.current_idx) {
+            field.push(c);
+        }
     }
 
     pub fn remove_char(&mut self) {
-        match self.current_idx {
-            0 => self.task_form.name.pop(),
-            1 => self.task_form.date.pop(),
-            2 => self.task_form.repeats.pop(),
-            3 => self.task_form.group.pop(),
-            4 => self.task_form.description.pop(),
-            5 => self.task_form.url.pop(),
-            _ => None,
-        };
+        if let Some(field) = self.field_mut(self.current_idx) {
+            field.pop();
+        }
     }
 
     pub fn submit(&mut self) -> bool {
@@ -184,6 +201,7 @@ impl Page for TaskPage {
                     Constraint::Length(3),
                     Constraint::Length(3),
                     Constraint::Length(3),
+                    Constraint::Length(3),
                 ]
                 .as_ref(),
             )
@@ -211,82 +229,30 @@ impl Page for TaskPage {
             .wrap(Wrap { trim: true });
         f.render_widget(keybinds, chunks[0]);
 
-        // Name
-        let curr_text = Text::from(self.task_form.name.clone());
-        let input = Paragraph::new(curr_text)
-            .style(self.border_style(0))
-            .block(Block::default().borders(Borders::ALL).title("Name (*)"));
-        f.render_widget(input, chunks[1]);
-
-        // Date
-        let curr_text = Text::from(self.task_form.date.clone());
-        let input = Paragraph::new(curr_text).style(self.border_style(1)).block(
-            Block::default()
-                .borders(Borders::ALL)
-                .title(format!("Date ({})", self.get_date_hint())),
-        );
-        f.render_widget(input, chunks[2]);
-
-        // Repeats
-        let curr_text = Text::from(self.task_form.repeats.to_string());
-        let input =
-            Paragraph::new(curr_text)
-                .style(self.border_style(2))
-                .block(Block::default().borders(Borders::ALL).title(
-                "Repeats (Never | Daily | Weekly | Monthly | Yearly | Mon,Tue,Wed,Thu,Fri,Sat,Sun)",
-            ));
-        f.render_widget(input, chunks[3]);
-
-        // Group
-        let curr_text = Text::from(self.task_form.group.clone());
-        let input = Paragraph::new(curr_text)
-            .style(self.border_style(3))
-            .block(Block::default().borders(Borders::ALL).title("Group"));
-        f.render_widget(input, chunks[4]);
-
-        // Description
-        let curr_text = Text::from(self.task_form.description.clone());
-        let input = Paragraph::new(curr_text)
-            .style(self.border_style(4))
-            .block(Block::default().borders(Borders::ALL).title("Description"));
-        f.render_widget(input, chunks[5]);
-
-        // Description
-        let curr_text = Text::from(self.task_form.url.clone());
-        let input = Paragraph::new(curr_text)
-            .style(self.border_style(5))
-            .block(Block::default().borders(Borders::ALL).title("URL"));
-        f.render_widget(input, chunks[6]);
+        let titles = [
+            "Name (*)".to_string(),
+            format!("Date ({})", self.get_date_hint()),
+            "Priority (1 = highest ... 3 = lowest, empty = none)".to_string(),
+            "Repeats (Never | Daily | Weekly | Monthly | Yearly | Mon,Tue,Wed,Thu,Fri,Sat,Sun)"
+                .to_string(),
+            "Group".to_string(),
+            "Description".to_string(),
+            "URL".to_string(),
+        ];
+        for (idx, title) in titles.into_iter().enumerate() {
+            let input = Paragraph::new(Text::from(self.field(idx).to_string()))
+                .style(self.border_style(idx))
+                .block(Block::default().borders(Borders::ALL).title(title));
+            f.render_widget(input, chunks[idx + 1]);
+        }
 
         // Place cursor
-        if focused {
-            match self.current_idx {
-                0 => f.set_cursor_position((
-                    chunks[1].x + self.task_form.name.width() as u16 + 1,
-                    chunks[1].y + 1,
-                )),
-                1 => f.set_cursor_position((
-                    chunks[2].x + self.task_form.date.width() as u16 + 1,
-                    chunks[2].y + 1,
-                )),
-                2 => f.set_cursor_position((
-                    chunks[3].x + self.task_form.repeats.width() as u16 + 1,
-                    chunks[3].y + 1,
-                )),
-                3 => f.set_cursor_position((
-                    chunks[4].x + self.task_form.group.width() as u16 + 1,
-                    chunks[4].y + 1,
-                )),
-                4 => f.set_cursor_position((
-                    chunks[5].x + self.task_form.description.width() as u16 + 1,
-                    chunks[5].y + 1,
-                )),
-                5 => f.set_cursor_position((
-                    chunks[6].x + self.task_form.url.width() as u16 + 1,
-                    chunks[6].y + 1,
-                )),
-                _ => {}
-            }
+        if focused && self.current_idx < self.num_fields {
+            let chunk = chunks[self.current_idx + 1];
+            f.set_cursor_position((
+                chunk.x + self.field(self.current_idx).width() as u16 + 1,
+                chunk.y + 1,
+            ));
         }
 
         // Error message
@@ -294,7 +260,7 @@ impl Page for TaskPage {
             let error = Paragraph::new(Text::from(error.to_owned()))
                 .style(Style::default().fg(Color::Red))
                 .block(Block::default().borders(Borders::ALL).title("Error"));
-            f.render_widget(error, chunks[7]);
+            f.render_widget(error, chunks[8]);
         }
     }
 }

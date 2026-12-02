@@ -14,6 +14,7 @@ This app allows for almost anythig you would need when dealing with todos:
 - Add repeating tasks
 - Add notes to tasks
 - Add tasks to groups (e.g. work, personal, etc.)
+- Prioritize tasks from 1 (highest) to 3 (lowest) and filter by priority
 
 ## How to use?
 
@@ -94,13 +95,14 @@ todui config --show
   "date_formats": {
     "display_date_format": "%a %b %-d",
     "display_datetime_format": "%a %b %-d at %-H:%M",
-    "input_date_format": "%d-%m-%Y",
-    "input_date_hint": "DD-MM-YYYY",
-    "input_datetime_format": "%d-%m-%Y %H:%M",
-    "input_datetime_hint": "DD-MM-YYYY HH:MM"
+    "input_date_format": "%Y-%m-%d",
+    "input_date_hint": "YYYY-MM-DD",
+    "input_datetime_format": "%Y-%m-%d %H:%M",
+    "input_datetime_hint": "YYYY-MM-DD HH:MM"
   },
   "show_complete": true,
   "current_group": null,
+  "priority_filter": null,
   "icons": {
     "complete": "[x]",
     "incomplete": "[ ]",
@@ -126,7 +128,8 @@ todui config --show
     "go_back": "Esc",
     "open_link": "Enter",
     "next_group": "Right",
-    "prev_group": "Left"
+    "prev_group": "Left",
+    "cycle_priority_filter": "p"
   }
 }
 ```
@@ -152,6 +155,9 @@ All key bindings can be modified in the config file. The defaults have been chos
 | `Enter` | If the task has an associated link, it opens it in your preferred browser |
 | `Right` | Select next group |
 | `Left` | Select previous group |
+| `1`-`3` | Sets the selected task's priority (1 = highest, 3 = lowest) |
+| `0` | Clears the selected task's priority |
+| `p` | Cycles the priority filter: all → P1 → P2 → P3 → all |
 
 **Editing/new task panel**
 
@@ -173,6 +179,15 @@ This panel has two modes (similar to vim). When you are in insert mode, you can 
 | Key Bindings | Description |
 | -------- | ---------- |
 | `Esc` | Exit insert mode / go back to normal mode |
+
+## Priorities
+
+Tasks can have a priority from 1 (highest) to 3 (lowest), shown as a colored `P1`–`P3` badge next to the task. Within each day, tasks are ordered by priority. Set it from the list with `1`-`3` (`0` clears it), in the Priority field of the task form, or from the CLI:
+
+```
+todui add "Ship release" --date 2026-12-05 --priority 1
+todui ls --priority 1
+```
 
 ## Why the CLI?
 

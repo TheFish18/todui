@@ -1,4 +1,5 @@
 use crate::app::App;
+use crate::task::is_valid_priority;
 use anyhow::Result;
 use crossterm::{
     cursor::SetCursorStyle,
@@ -141,6 +142,27 @@ fn run_app<B: Backend + Write>(terminal: &mut Terminal<B>, app: App) -> Result<(
                     }
                     _ if code == keybindings.prev_group => {
                         all_tasks_page.prev_group();
+                    }
+                    _ if code == keybindings.cycle_priority_filter => {
+                        all_tasks_page.cycle_priority_filter();
+                        if let Some(task_id) = all_tasks_page.current_id {
+                            task_page = TaskPage::new_from_task(Rc::clone(&app), task_id);
+                        }
+                    }
+                    // '1'-'3' set the selected task's priority, '0' clears it
+                    KeyCode::Char(c @ '0'..='9') => {
+                        let n = c.to_digit(10).unwrap() as u8;
+                        let priority = match n {
+                            0 => Some(None),
+                            n if is_valid_priority(n) => Some(Some(n)),
+                            _ => None,
+                        };
+                        if let Some(priority) = priority {
+                            all_tasks_page.set_selected_priority(priority);
+                            if let Some(task_id) = all_tasks_page.current_id {
+                                task_page = TaskPage::new_from_task(Rc::clone(&app), task_id);
+                            }
+                        }
                     }
                     _ => {}
                 },

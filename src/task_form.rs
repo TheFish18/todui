@@ -3,7 +3,7 @@ use anyhow::Result;
 
 use crate::configuration::Settings;
 use crate::repeat::Repeat;
-use crate::task::Task;
+use crate::task::{self, Task};
 use crate::utils;
 
 #[derive(Default)]
@@ -15,6 +15,7 @@ pub struct TaskForm {
     pub group: String,
     pub description: String,
     pub url: String,
+    pub priority: String,
 }
 
 impl TaskForm {
@@ -27,6 +28,7 @@ impl TaskForm {
             group: task.group.clone().unwrap_or_default(),
             description: task.description.clone().unwrap_or_default(),
             url: task.url.clone().unwrap_or_default(),
+            priority: task.priority.map(|p| p.to_string()).unwrap_or_default(),
         }
     }
 
@@ -34,6 +36,7 @@ impl TaskForm {
         let mut task = Task::default();
 
         let repeat = Repeat::parse_from_str(&self.repeats).context("Invalid repeat format")?;
+        let priority = task::parse_priority(&self.priority)?;
         let date = utils::parse_date(&self.date, settings).unwrap_or(utils::get_today());
 
         if self.name.is_empty() {
@@ -44,6 +47,7 @@ impl TaskForm {
         task.set_name(self.name.clone());
         task.set_date(date);
         task.set_repeats(repeat);
+        task.set_priority(priority);
         if !self.group.is_empty() {
             task.set_group(self.group.clone());
         }

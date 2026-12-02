@@ -37,6 +37,7 @@ pub fn print_tasks(
             // Print header
             print!("{:width$}  ", "Name", width = longest_name + 10);
             print!("{:width$}  ", "Date", width = longest_date);
+            print!("{:8}  ", "Priority");
             print!("{:width$}\t", "Repeats", width = longest_repeat);
             print!("{:width$}\t", "Group", width = longest_group);
 
@@ -61,6 +62,9 @@ pub fn print_tasks(
 
                 let date = utils::date_to_display_str(&task.date, settings);
                 print!("{:width$}  ", date, width = longest_date);
+
+                let priority = task.priority.map(|p| format!("P{}", p)).unwrap_or_default();
+                print!("{:8}  ", priority);
 
                 let repeats = &task.repeats;
                 print!("{:width$}\t", repeats, width = longest_repeat);

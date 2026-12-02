@@ -1,4 +1,6 @@
 use crate::app::App;
+use crate::configuration::KeyBindings;
+use crate::task::{is_valid_priority, MAX_PRIORITY};
 use crate::repeat::Repeat;
 use crate::task::Task;
 use crate::ui::Page;
@@ -23,15 +25,34 @@ pub struct AllTasksPage {
     pub app: Rc<RefCell<App>>,
 
     current_group: Option<String>,
+    priority_filter: Option<u8>,
+}
+
+/// Color used to render a priority badge.
+pub fn priority_color(priority: u8) -> Color {
+    match priority {
+        1 => Color::Red,
+        2 => Color::Yellow,
+        _ => Color::Cyan,
+    }
 }
 
 impl AllTasksPage {
+    /// Sorts by day, then priority (highest first, none last), then time.
+    /// Days (and times) are descending when showing completed tasks.
     fn sort_tasks(&self, mut tasks: Vec<Task>) -> Vec<Task> {
-        if self.show_hidden {
-            tasks.sort_by(|a, b| b.date.cmp(&a.date));
-        } else {
-            tasks.sort_by(|a, b| a.date.cmp(&b.date));
-        }
+        let desc = self.show_hidden;
+        tasks.sort_by(|a, b| {
+            let day = a.date.date_naive().cmp(&b.date.date_naive());
+            let time = a.date.cmp(&b.date);
+            let (day, time) = if desc {
+                (day.reverse(), time.reverse())
+            } else {
+                (day, time)
+            };
+            day.then_with(|| a.priority_sort_key().cmp(&b.priority_sort_key()))
+                .then(time)
+        });
 
         tasks
     }
@@ -39,11 +60,17 @@ impl AllTasksPage {
     pub fn new(app: Rc<RefCell<App>>) -> AllTasksPage {
         let show_hidden = app.borrow().settings.show_complete;
         let current_group = app.borrow().settings.current_group.clone();
+        let priority_filter = app
+            .borrow()
+            .settings
+            .priority_filter
+            .filter(|p| is_valid_priority(*p));
 
         let mut atp = AllTasksPage {
             show_hidden,
             current_id: None,
             current_group,
+            priority_filter,
             app,
         };
 
@@ -67,6 +94,11 @@ impl AllTasksPage {
             tasks.into_iter().filter(|t| !t.complete).collect()
         } else {
             tasks
+        };
+
+        let tasks: Vec<&Task> = match self.priority_filter {
+            Some(p) => tasks.into_iter().filter(|t| t.priority == Some(p)).collect(),
+            None => tasks,
         };
 
         // Filter out tasks not in the current group
@@ -114,6 +146,33 @@ impl AllTasksPage {
             }
         }
         self.ensure_group_exists();
+    }
+
+    /// Sets the priority of the currently selected task (None clears it)
+    pub fn set_selected_priority(&mut self, priority: Option<u8>) {
+        if let Some(task_id) = self.current_id {
+            self.app.borrow_mut().set_priority(task_id, priority);
+            self.ensure_task_exists();
+            self.ensure_group_exists();
+            if self.current_id.is_none() {
+                self.move_closest();
+            }
+        }
+    }
+
+    /// Cycles the priority filter: all -> 1 -> 2 -> 3 -> all
+    pub fn cycle_priority_filter(&mut self) {
+        self.priority_filter = match self.priority_filter {
+            None => Some(1),
+            Some(p) if p < MAX_PRIORITY => Some(p + 1),
+            Some(_) => None,
+        };
+        self.app
+            .borrow_mut()
+            .settings
+            .set_priority_filter(self.priority_filter);
+        self.ensure_group_exists();
+        self.ensure_task_exists();
     }
 
     pub fn next(&mut self) {
@@ -263,6 +322,10 @@ impl AllTasksPage {
         } else {
             tasks
         };
+        let tasks: Vec<Task> = match self.priority_filter {
+            Some(p) => tasks.into_iter().filter(|t| t.priority == Some(p)).collect(),
+            None => tasks,
+        };
         let mut other_groups = tasks
             .iter()
             .filter_map(|t| t.group.clone())
@@ -380,6 +443,21 @@ impl Page for AllTasksPage {
                 let complete_icon = self.get_complete_icon(item.complete);
                 let recurring_icon = self.get_repeats_icon(&item.repeats);
                 let title = format!("{} {} {} ", complete_icon, item.name, recurring_icon);
+                let priority_span = match item.priority {
+                    Some(p) => {
+                        let color = if item.complete {
+                            Color::DarkGray
+                        } else {
+                            priority_color(p)
+                        };
+                        Span::styled(
+                            format!(" P{}", p),
+                            Style::default().fg(color).add_modifier(Modifier::BOLD),
+                        )
+                    }
+                    // Keep checkboxes aligned with tasks that have a badge
+                    None => Span::raw("   "),
+                };
                 let title_style = match (item.complete, self.current_id) {
                     (_, Some(task_id)) if task_id == item.id.unwrap() => Style::default()
                         .fg(self.get_secondary_color())
@@ -388,7 +466,8 @@ impl Page for AllTasksPage {
                     _ => Style::default().fg(Color::White),
                 };
                 let title_style = title_style.add_modifier(Modifier::BOLD);
-                let title_cell = Line::from(Span::styled(title, title_style));
+                let title_cell =
+                    Line::from(vec![priority_span, Span::styled(title, title_style)]);
 
                 // Create row
                 let cell = Cell::from(title_cell);
@@ -418,10 +497,32 @@ impl Page for AllTasksPage {
             true => BorderType::Thick,
             false => BorderType::Plain,
         };
+        let title = match self.priority_filter {
+            Some(p) => Line::from(vec![
+                Span::raw("Todos "),
+                Span::styled(
+                    format!("[P{} only]", p),
+                    Style::default()
+                        .fg(priority_color(p))
+                        .add_modifier(Modifier::BOLD),
+                ),
+            ]),
+            None => Line::from("Todos"),
+        };
+        let filter_key = {
+            let app = self.app.borrow();
+            KeyBindings::key_to_str(&app.settings.keybindings.cycle_priority_filter)
+        };
+        let hint = Line::from(format!(
+            " '1'-'{}' set priority · '0' clear · '{}' filter by priority ",
+            MAX_PRIORITY, filter_key
+        ))
+        .style(Style::default().fg(Color::DarkGray));
         let list = Table::new(rows, &[Constraint::Percentage(100)]).block(
             Block::default()
                 .borders(Borders::ALL)
-                .title("Todos")
+                .title(title)
+                .title_bottom(hint)
                 .border_style(border_style)
                 .border_type(border_type),
         );

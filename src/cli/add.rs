@@ -16,6 +16,9 @@ pub struct Args {
     /// How often the task repeats
     #[arg(long)]
     repeats: Option<String>,
+    /// Priority from 1 (highest) to 3 (lowest)
+    #[arg(short, long)]
+    priority: Option<String>,
     /// The group the task belongs to
     #[arg(long)]
     group: Option<String>,
@@ -36,6 +39,7 @@ pub fn run(mut app: App, args: Args) -> Result<()> {
         format,
         date,
         repeats,
+        priority,
         group,
         description,
         url,
@@ -49,6 +53,7 @@ pub fn run(mut app: App, args: Args) -> Result<()> {
         group: group.unwrap_or("".to_string()),
         description: description.unwrap_or("".to_string()),
         url: url.unwrap_or("".to_string()),
+        priority: priority.unwrap_or_default(),
     };
 
     let task = task_form.submit(&app.settings)?;

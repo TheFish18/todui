@@ -188,6 +188,10 @@ where
     let key = KeyBindings::key_to_str(key);
     key.serialize(serializer)
 }
+fn default_cycle_priority_filter() -> KeyCode {
+    KeyCode::Char('p')
+}
+
 #[derive(Deserialize, Serialize, Debug, Clone)]
 pub struct KeyBindings {
     #[serde(deserialize_with = "deserialize_key", serialize_with = "serialize_key")]
@@ -220,6 +224,12 @@ pub struct KeyBindings {
     pub next_group: KeyCode,
     #[serde(deserialize_with = "deserialize_key", serialize_with = "serialize_key")]
     pub prev_group: KeyCode,
+    #[serde(
+        deserialize_with = "deserialize_key",
+        serialize_with = "serialize_key",
+        default = "default_cycle_priority_filter"
+    )]
+    pub cycle_priority_filter: KeyCode,
 }
 
 impl KeyBindings {
@@ -274,6 +284,7 @@ impl KeyBindings {
             open_link: KeyCode::Enter,
             next_group: KeyCode::Char('l'),
             prev_group: KeyCode::Char('h'),
+            cycle_priority_filter: default_cycle_priority_filter(),
         }
     }
 }
@@ -296,6 +307,7 @@ impl Default for KeyBindings {
             open_link: KeyCode::Enter,
             next_group: KeyCode::Right,
             prev_group: KeyCode::Left,
+            cycle_priority_filter: default_cycle_priority_filter(),
         }
     }
 }
@@ -311,14 +323,33 @@ pub struct DateFormats {
 }
 
 impl DateFormats {
+    /// Upgrades settings files still using the old DD-MM-YYYY defaults to YYYY-MM-DD.
+    /// Returns true if anything changed. Custom formats are left untouched.
+    fn migrate_legacy_defaults(&mut self) -> bool {
+        let mut changed = false;
+        if self.input_date_format == "%d-%m-%Y" && self.input_date_hint == "DD-MM-YYYY" {
+            self.input_date_format = "%Y-%m-%d".to_string();
+            self.input_date_hint = "YYYY-MM-DD".to_string();
+            changed = true;
+        }
+        if self.input_datetime_format == "%d-%m-%Y %H:%M"
+            && self.input_datetime_hint == "DD-MM-YYYY HH:MM"
+        {
+            self.input_datetime_format = "%Y-%m-%d %H:%M".to_string();
+            self.input_datetime_hint = "YYYY-MM-DD HH:MM".to_string();
+            changed = true;
+        }
+        changed
+    }
+
     fn new() -> Self {
         DateFormats {
             display_date_format: "%a %b %-d".to_string(),
             display_datetime_format: "%a %b %-d at %-H:%M".to_string(),
-            input_datetime_format: "%d-%m-%Y %H:%M".to_string(),
-            input_datetime_hint: "DD-MM-YYYY HH:MM".to_string(),
-            input_date_format: "%d-%m-%Y".to_string(),
-            input_date_hint: "DD-MM-YYYY".to_string(),
+            input_datetime_format: "%Y-%m-%d %H:%M".to_string(),
+            input_datetime_hint: "YYYY-MM-DD HH:MM".to_string(),
+            input_date_format: "%Y-%m-%d".to_string(),
+            input_date_hint: "YYYY-MM-DD".to_string(),
         }
     }
 }
@@ -357,6 +388,8 @@ pub struct Settings {
     pub date_formats: DateFormats,
     pub show_complete: bool,
     pub current_group: Option<String>,
+    #[serde(default)]
+    pub priority_filter: Option<u8>,
     pub icons: Icons,
     pub colors: Colors,
     pub keybindings: KeyBindings,
@@ -370,6 +403,11 @@ impl Settings {
 
     pub fn set_current_group(&mut self, group: Option<String>) {
         self.current_group = group;
+        self.save_state();
+    }
+
+    pub fn set_priority_filter(&mut self, priority: Option<u8>) {
+        self.priority_filter = priority;
         self.save_state();
     }
 
@@ -405,6 +443,8 @@ pub struct SettingsBuilder {
     pub date_formats: DateFormats,
     pub show_complete: bool,
     pub current_group: Option<String>,
+    #[serde(default)]
+    pub priority_filter: Option<u8>,
     pub icons: Icons,
     pub colors: Colors,
     pub keybindings: KeyBindings,
@@ -465,6 +505,7 @@ impl SettingsBuilder {
             date_formats: self.date_formats.clone(),
             show_complete: self.show_complete,
             current_group: self.current_group.clone(),
+            priority_filter: self.priority_filter,
             icons: self.icons.clone(),
             colors: self.colors.clone(),
             keybindings: self.keybindings.clone(),
@@ -477,6 +518,7 @@ impl Default for SettingsBuilder {
         SettingsBuilder {
             show_complete: true,
             current_group: None,
+            priority_filter: None,
             icons: Icons::default(),
             date_formats: DateFormats::new(),
             colors: Colors::default(),
@@ -491,7 +533,12 @@ pub fn get_configuration() -> Settings {
         .read(true)
         .open(settings_path)
         .expect("Could not open settings file");
-    serde_json::from_reader(file).expect("Could not parse settings file")
+    let mut settings: Settings =
+        serde_json::from_reader(file).expect("Could not parse settings file");
+    if settings.date_formats.migrate_legacy_defaults() {
+        settings.save_state();
+    }
+    settings
 }
 
 pub fn get_db_file() -> PathBuf {
