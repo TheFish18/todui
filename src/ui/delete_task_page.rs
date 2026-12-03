@@ -1,35 +1,45 @@
-use crate::{
-    app::{App, Id},
-    configuration::KeyBindings,
-    key,
-};
+use crate::app::{App, Id};
 use std::{cell::RefCell, rc::Rc};
 use tui::{
-    layout::{Alignment, Constraint, Direction, Layout, Rect},
-    style::{Color, Style},
-    text::{Line, Span, Text},
-    widgets::{Block, BorderType, Borders, Paragraph, Wrap},
     Frame,
+    layout::{Alignment, Constraint, Direction, Layout, Rect},
+    style::{Color, Modifier, Style},
+    text::{Line, Span},
+    widgets::{Block, BorderType, Borders, Clear, Paragraph, Wrap},
 };
-use unicode_width::UnicodeWidthStr;
 
-use super::{InputMode, Page};
+/// The choices offered by the delete confirmation prompt, in display order.
+#[derive(Clone, Copy, Eq, PartialEq)]
+pub enum Choice {
+    No,
+    Yes,
+}
 
+const CHOICES: [Choice; 2] = [Choice::No, Choice::Yes];
+const HINT: &str = "1/2 or y/n, Enter to select, Esc to cancel";
+
+impl Choice {
+    fn label(self) -> &'static str {
+        match self {
+            Choice::No => "No",
+            Choice::Yes => "Yes",
+        }
+    }
+}
+
+/// A modal "are you sure?" prompt shown on top of the task list, in the
+/// style of LazyVim's confirm dialog: `1. No` / `2. Yes`, defaulting to No.
 pub struct DeleteTaskPage {
-    pub task_form: String,
-    pub input_mode: InputMode,
     pub task_id: Id,
-    pub error: Option<String>,
+    pub selected: Choice,
     pub app: Rc<RefCell<App>>,
 }
 
 impl DeleteTaskPage {
     pub fn new(app: Rc<RefCell<App>>, task_id: Id) -> Self {
         Self {
-            task_form: String::default(),
-            input_mode: InputMode::Normal,
-            error: None,
             task_id,
+            selected: Choice::No,
             app,
         }
     }
@@ -38,141 +48,106 @@ impl DeleteTaskPage {
         self.app
             .borrow()
             .get_task(self.task_id)
-            .unwrap()
-            .name
-            .clone()
+            .map(|t| t.name.clone())
+            .unwrap_or_default()
     }
 
+    pub fn next(&mut self) {
+        self.selected = match self.selected {
+            Choice::No => Choice::Yes,
+            Choice::Yes => Choice::No,
+        };
+    }
+
+    pub fn prev(&mut self) {
+        self.next();
+    }
+
+    /// Deletes the task. Call only after the user confirmed.
     pub fn remove_task(&self) {
         self.app.borrow_mut().delete_task(self.task_id);
     }
 
-    pub fn add_char(&mut self, c: char) {
-        self.task_form.push(c);
-    }
-
-    pub fn remove_char(&mut self) {
-        self.task_form.pop();
-    }
-
-    pub fn submit(&mut self) -> bool {
-        if self.task_form == self.get_task_name() {
-            self.remove_task();
-            true
-        } else {
-            self.error = Some(format!(
-                "The name you entered is not the same as the task name: '{}'",
-                self.get_task_name()
-            ));
-            false
-        }
-    }
-
-    fn get_keybind_hint(&self) -> Line<'_> {
-        let color = self.get_secondary_color();
-        let kb = &self.app.borrow().settings.keybindings;
-        let i = key!(kb.enter_insert_mode, color);
-        let q = key!(kb.quit, color);
-        let enter = key!(kb.save_changes, color);
-        let esc = key!(kb.enter_normal_mode, color);
-        let b = key!(kb.go_back, color);
-
-        Line::from(vec![
-            Span::raw("Press "),
-            i,
-            Span::raw(" to enter insert mode, "),
-            q,
-            Span::raw(" to quit, "),
-            enter,
-            Span::raw(" to save, "),
-            esc,
-            Span::raw(" to exit input mode, and "),
-            b,
-            Span::raw(" to go back to the main screen. (*) Fields are required."),
-        ])
-    }
-
-    pub fn get_primary_color(&self) -> Color {
+    fn get_primary_color(&self) -> Color {
         self.app.borrow().settings.colors.primary_color
     }
 
-    pub fn get_secondary_color(&self) -> Color {
-        self.app.borrow().settings.colors.secondary_color
+    pub fn ui(&self, f: &mut Frame, area: Rect) {
+        let name = self.get_task_name();
+        let question = format!("Delete task '{}'?", name);
+
+        let width = (question.chars().count().max(HINT.len()) as u16 + 6)
+            .min(area.width.saturating_sub(4).max(1));
+        // Inner text width, used to estimate how many lines the question wraps to.
+        let inner_width = width.saturating_sub(4).max(1);
+        let question_lines = (question.chars().count() as u16).div_ceil(inner_width).max(1);
+        let height = (question_lines + CHOICES.len() as u16 + 5).min(area.height);
+        let popup = centered_rect(width, height, area);
+
+        f.render_widget(Clear, popup);
+        let primary = self.get_primary_color();
+        let block = Block::default()
+            .borders(Borders::ALL)
+            .border_type(BorderType::Rounded)
+            .border_style(Style::default().fg(primary))
+            .title(" Confirm ")
+            .title_alignment(Alignment::Center);
+        let inner = block.inner(popup);
+        f.render_widget(block, popup);
+
+        let chunks = Layout::default()
+            .direction(Direction::Vertical)
+            .horizontal_margin(1)
+            .constraints([
+                Constraint::Length(question_lines),
+                Constraint::Length(1),
+                Constraint::Length(CHOICES.len() as u16),
+                Constraint::Length(1),
+                Constraint::Min(0),
+            ])
+            .split(inner);
+
+        let question = Paragraph::new(question)
+            .style(Style::default().add_modifier(Modifier::BOLD))
+            .wrap(Wrap { trim: true });
+        f.render_widget(question, chunks[0]);
+
+        let choices: Vec<Line> = CHOICES
+            .iter()
+            .enumerate()
+            .map(|(i, choice)| {
+                let text = format!("{}. {}", i + 1, choice.label());
+                if *choice == self.selected {
+                    Line::from(vec![
+                        Span::styled("> ", Style::default().fg(primary)),
+                        Span::styled(
+                            text,
+                            Style::default().fg(primary).add_modifier(Modifier::BOLD),
+                        ),
+                    ])
+                } else {
+                    Line::from(vec![Span::raw("  "), Span::raw(text)])
+                }
+            })
+            .collect();
+        f.render_widget(Paragraph::new(choices), chunks[2]);
+
+        let hint = Paragraph::new(Line::from(Span::styled(
+            HINT,
+            Style::default().fg(Color::DarkGray),
+        )))
+        .wrap(Wrap { trim: true });
+        f.render_widget(hint, chunks[3]);
     }
 }
 
-impl Page for DeleteTaskPage {
-    fn ui(&self, f: &mut Frame, area: Rect, focused: bool) {
-        let chunks = Layout::default()
-            .direction(Direction::Vertical)
-            .margin(2)
-            .constraints(
-                [
-                    Constraint::Length(3),
-                    Constraint::Length(3),
-                    Constraint::Length(3),
-                    Constraint::Length(3),
-                ]
-                .as_ref(),
-            )
-            .split(area);
-
-        // Draw border around area
-        let border_style = match focused {
-            true => Style::default().fg(self.get_primary_color()),
-            false => Style::default(),
-        };
-        let border_type = match focused {
-            true => BorderType::Thick,
-            false => BorderType::Plain,
-        };
-        let block = Block::default()
-            .borders(Borders::ALL)
-            .title("Task")
-            .border_style(border_style)
-            .border_type(border_type);
-        f.render_widget(block, area);
-
-        // Keybinds description paragraph
-        let keybinds = Paragraph::new(self.get_keybind_hint())
-            .alignment(Alignment::Center)
-            .wrap(Wrap { trim: true });
-        f.render_widget(keybinds, chunks[0]);
-
-        // Description
-        let description = Paragraph::new(Line::from(format!(
-            "To delete this task, please write down the exact name: '{}'",
-            self.get_task_name()
-        )))
-        .alignment(Alignment::Center)
-        .wrap(Wrap { trim: true });
-        f.render_widget(description, chunks[1]);
-
-        // Name input
-        let curr_text = Text::from(self.task_form.clone());
-        let style = match self.input_mode {
-            InputMode::Normal => Style::default(),
-            InputMode::Insert => Style::default().fg(self.get_primary_color()),
-        };
-        let input = Paragraph::new(curr_text)
-            .style(style)
-            .block(Block::default().borders(Borders::ALL));
-        f.render_widget(input, chunks[2]);
-
-        // Place cursor
-        if focused {
-            f.set_cursor_position((
-                chunks[2].x + self.task_form.width() as u16 + 1,
-                chunks[2].y + 1,
-            ));
-        }
-
-        // Error message
-        if let Some(error) = &self.error {
-            let error = Paragraph::new(Text::from(error.to_owned()))
-                .style(Style::default().fg(Color::Red))
-                .block(Block::default().borders(Borders::ALL).title("Error"));
-            f.render_widget(error, chunks[3]);
-        }
+fn centered_rect(width: u16, height: u16, area: Rect) -> Rect {
+    let width = width.min(area.width);
+    let height = height.min(area.height);
+    Rect {
+        x: area.x + (area.width - width) / 2,
+        y: area.y + (area.height - height) / 2,
+        width,
+        height,
     }
 }

@@ -21,7 +21,7 @@ mod delete_task_page;
 mod task_page;
 
 use all_tasks_page::AllTasksPage;
-use delete_task_page::DeleteTaskPage;
+use delete_task_page::{Choice, DeleteTaskPage};
 use task_page::TaskPage;
 
 #[macro_export]
@@ -168,46 +168,45 @@ fn run_app<B: Backend + Write>(terminal: &mut Terminal<B>, app: App) -> Result<(
                 },
                 UIPage::DeleteTask => {
                     let dtp = delete_task_page.as_mut().unwrap();
-                    match dtp.input_mode {
-                        InputMode::Normal => match key.code {
-                            _ if code == keybindings.quit => break,
-                            _ if code == keybindings.enter_insert_mode => {
-                                dtp.input_mode = InputMode::Insert;
-                                set_cursor(terminal, SetCursorStyle::SteadyBar)?;
+                    // None = keep prompting, Some(true) = delete, Some(false) = cancel
+                    let decision = match code {
+                        KeyCode::Char('1' | 'n' | 'N' | 'q') => Some(false),
+                        KeyCode::Char('2' | 'y' | 'Y') => Some(true),
+                        KeyCode::Esc => Some(false),
+                        _ if code == keybindings.go_back => Some(false),
+                        KeyCode::Enter => Some(dtp.selected == Choice::Yes),
+                        _ if code == keybindings.save_changes => {
+                            Some(dtp.selected == Choice::Yes)
+                        }
+                        KeyCode::Down | KeyCode::Tab | KeyCode::Char('j') => {
+                            dtp.next();
+                            None
+                        }
+                        KeyCode::Up | KeyCode::BackTab | KeyCode::Char('k') => {
+                            dtp.prev();
+                            None
+                        }
+                        _ if code == keybindings.down => {
+                            dtp.next();
+                            None
+                        }
+                        _ if code == keybindings.up => {
+                            dtp.prev();
+                            None
+                        }
+                        _ => None,
+                    };
+                    if let Some(confirmed) = decision {
+                        if confirmed {
+                            dtp.remove_task();
+                            all_tasks_page.ensure_group_exists();
+                            all_tasks_page.ensure_task_exists();
+                            if let Some(task_id) = all_tasks_page.current_id {
+                                task_page = TaskPage::new_from_task(Rc::clone(&app), task_id);
                             }
-                            _ if code == keybindings.go_back => {
-                                current_page = UIPage::AllTasks;
-                                set_cursor(terminal, SetCursorStyle::SteadyBlock)?;
-                            }
-                            _ if code == keybindings.save_changes => {
-                                if dtp.submit() {
-                                    all_tasks_page.ensure_group_exists();
-                                    all_tasks_page.ensure_task_exists();
-                                    current_page = UIPage::AllTasks;
-                                    delete_task_page = None;
-                                    set_cursor(terminal, SetCursorStyle::SteadyBlock)?;
-                                }
-                            }
-                            _ => {}
-                        },
-                        InputMode::Insert => match key.code {
-                            _ if code == keybindings.enter_normal_mode => {
-                                dtp.input_mode = InputMode::Normal;
-                                set_cursor(terminal, SetCursorStyle::SteadyBlock)?;
-                            }
-                            _ if code == keybindings.save_changes => {
-                                if dtp.submit() {
-                                    all_tasks_page.ensure_group_exists();
-                                    all_tasks_page.ensure_task_exists();
-                                    current_page = UIPage::AllTasks;
-                                    delete_task_page = None;
-                                    set_cursor(terminal, SetCursorStyle::SteadyBlock)?;
-                                }
-                            }
-                            KeyCode::Char(c) => dtp.add_char(c),
-                            KeyCode::Backspace => dtp.remove_char(),
-                            _ => {}
-                        },
+                        }
+                        current_page = UIPage::AllTasks;
+                        delete_task_page = None;
                     }
                 }
                 UIPage::NewTask | UIPage::EditTask => match task_page.input_mode {
@@ -266,7 +265,7 @@ fn render_app(
     current_page: &UIPage,
 ) {
     let constraints = match (current_page, all_tasks_page.current_id) {
-        (UIPage::AllTasks | UIPage::EditTask, Some(_)) => {
+        (UIPage::AllTasks | UIPage::EditTask | UIPage::DeleteTask, Some(_)) => {
             [Constraint::Percentage(50), Constraint::Percentage(50)].as_ref()
         }
         _ => [Constraint::Percentage(100)].as_ref(),
@@ -281,7 +280,17 @@ fn render_app(
             task_page.ui(f, chunks[0], true);
         }
         UIPage::DeleteTask => {
-            delete_task_page.as_mut().unwrap().ui(f, chunks[0], true);
+            // Draw the task list underneath, then the confirm prompt on top.
+            match all_tasks_page.current_id {
+                Some(_) => {
+                    all_tasks_page.ui(f, chunks[0], false);
+                    task_page.ui(f, chunks[1], false);
+                }
+                None => all_tasks_page.ui(f, chunks[0], false),
+            }
+            if let Some(dtp) = delete_task_page.as_ref() {
+                dtp.ui(f, f.area());
+            }
         }
         _ => match all_tasks_page.current_id {
             Some(_) => {

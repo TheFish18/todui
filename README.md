@@ -149,7 +149,7 @@ All key bindings can be modified in the config file. The defaults have been chos
 | `Up` | Moves up one task |
 | `Space` | Marks the task as completed | 
 | `h` | Toggles hiding completed tasks |
-| `d` | Deletes the selected task forever|
+| `d` | Deletes the selected task (asks to confirm: `1`/`n`/`Esc` = No, `2`/`y` = Yes, or move with `Up`/`Down` and press `Enter`) |
 | `n` | Opens the new task page |
 | `e` | Focuses the task editing panel |
 | `Enter` | If the task has an associated link, it opens it in your preferred browser |
